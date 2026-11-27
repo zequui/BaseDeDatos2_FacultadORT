@@ -150,7 +150,8 @@ detalle: {
 }
 ```
 
-## Pendiente
+## Implementación
 
-- Definir el schema validator (`$jsonSchema`) que traduzca estas reglas a MongoDB (punto b de la Parte 4).
-- Definir el proceso de generación de datos de prueba y el script de integración Oracle → MongoDB (punto c).
+- [Validador de la colección `eventos`](../mongoDB/collections/events_schema.js).
+- [Carga de eventos de Oracle a MongoDB](../integration/4c_integracion.py).
+- [Consultas analíticas y ejemplos](parte5_consultas_mongodb.md).
