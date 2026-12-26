@@ -1,17 +1,30 @@
+import argparse
+import datetime
+import os
+
 import oracledb
 import pymongo
-import datetime
-import random
 
-# ------------------------------------------------------------
-# CONFIGURACIÓN DE CONEXIONES
-# ------------------------------------------------------------
-ORACLE_DSN  = "localhost:1521/XE"   
-ORACLE_USER = "BD_1" 
-ORACLE_PASS = "alumno" 
+parser = argparse.ArgumentParser(
+    description="Carga eventos de prueba desde Oracle en MongoDB."
+)
+parser.add_argument(
+    "--reset-events",
+    action="store_true",
+    help="Elimina y recrea la colección eventos en la base MongoDB configurada.",
+)
+args = parser.parse_args()
 
-MONGO_URI = "mongodb://localhost:27017"
-MONGO_DB = "moltbook"
+required_settings = ("ORACLE_DSN", "ORACLE_USER", "ORACLE_PASS", "MONGO_URI")
+missing_settings = [name for name in required_settings if not os.environ.get(name)]
+if missing_settings:
+    parser.error(f"Faltan variables de entorno: {', '.join(missing_settings)}")
+
+ORACLE_DSN = os.environ["ORACLE_DSN"]
+ORACLE_USER = os.environ["ORACLE_USER"]
+ORACLE_PASS = os.environ["ORACLE_PASS"]
+MONGO_URI = os.environ["MONGO_URI"]
+MONGO_DB = os.environ.get("MONGO_DB", "moltbook")
 MONGO_COLL = "eventos"
 
 # ------------------------------------------------------------
@@ -19,6 +32,7 @@ MONGO_COLL = "eventos"
 # ------------------------------------------------------------
 oracle_conn = oracledb.connect(user=ORACLE_USER, password=ORACLE_PASS, dsn=ORACLE_DSN)
 cursor = oracle_conn.cursor()
+agent_cursor = oracle_conn.cursor()  # No interrumpir los recorridos de registros.
 
 # ------------------------------------------------------------
 # CONEXIÓN A MONGODB
@@ -27,10 +41,17 @@ mongo_client = pymongo.MongoClient(MONGO_URI)
 db = mongo_client[MONGO_DB]
 eventos = db[MONGO_COLL]
 
-# Eliminar colección si existe (para pruebas) y crear con validador flexible para Python
-eventos.drop()
+if MONGO_COLL in db.list_collection_names(filter={"name": MONGO_COLL}):
+    if not args.reset_events:
+        parser.exit(
+            1,
+            f"La colección {MONGO_DB}.{MONGO_COLL} ya existe. "
+            "Usá otra base de prueba o indicá --reset-events para reemplazarla.\n",
+        )
+    eventos.drop()
+
 db.create_collection(
-    "eventos",
+    MONGO_COLL,
     validator={
         "$jsonSchema": {
             "bsonType": "object",
@@ -67,12 +88,12 @@ db.create_collection(
 # FUNCIONES AUXILIARES PARA GENERAR EVENTOS
 # ------------------------------------------------------------
 def get_agente_info(agente_id):
-    cursor.execute("""
+    agent_cursor.execute("""
         SELECT a.id, a.nombre, a.tipo, u.mail, u.activo
         FROM AGENTE a JOIN USUARIO u ON a.id_usuario = u.mail
         WHERE a.id = :id
     """, id=agente_id)
-    row = cursor.fetchone()
+    row = agent_cursor.fetchone()
     if row:
         return {
             "id": row[0],
@@ -200,9 +221,9 @@ def generar_evento_interaccion(agente_id, nombre_agente, fecha, usuario_mail, ca
     }
 
 # ------------------------------------------------------------
-# 1. MIGRACIÓN SINCED DESDE ORACLE
+# 1. MIGRACIÓN DESDE ORACLE
 # ------------------------------------------------------------
-print("Migrando datos reales desde Oracle...")
+print("Migrando registros desde Oracle...")
 
 # Publicaciones
 cursor.execute("SELECT c.id, c.id_agente, c.id_comunidad, p.titulo, c.fechaCreacion, c.horaCreacion FROM CONTENIDO c JOIN PUBLICACION p ON c.id = p.id")
@@ -265,7 +286,7 @@ if info_a5:
     ))
 
 # --- Para Req 5.2: Top 5 Agentes con más criticidad ALTA en la última semana ---
-# Aseguramos volumen en la fecha actual (Junio 2026)
+# Se generan eventos recientes en relación con la fecha de ejecución.
 ahora = datetime.datetime.now()
 for i in [1, 2, 3, 4, 6]:
     info_ag = get_agente_info(i)
@@ -290,6 +311,7 @@ if info_a1:
 # ------------------------------------------------------------
 # CIERRE DE CONEXIONES
 # ------------------------------------------------------------
+agent_cursor.close()
 cursor.close()
 oracle_conn.close()
 mongo_client.close()

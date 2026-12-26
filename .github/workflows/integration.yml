@@ -1,0 +1,16 @@
+name: Integration
+on:
+  push:
+    branches: [main, fix/portfolio-readme]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Oracle and MongoDB integration
+        run: python3 tests/smoke_integration.py --repo .

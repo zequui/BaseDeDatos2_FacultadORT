@@ -649,7 +649,31 @@ CREATE OR REPLACE PROCEDURE rankingPublicaciones(
     p_resultado OUT SYS_REFCURSOR
 )
 AS
+    v_existe NUMBER;
 BEGIN
+    -- 1. Validación de existencia de la Comunidad
+    SELECT COUNT(*)
+    INTO v_existe
+    FROM COMUNIDAD
+    WHERE id = p_id_comunidad;
+
+    IF v_existe = 0 THEN
+        RAISE_APPLICATION_ERROR(-20801, 'La comunidad con id ' || p_id_comunidad || ' no existe.');
+    END IF;
+
+    -- 2. Validación de existencia del Usuario Administrador (si se envía)
+    IF p_usuario_admin IS NOT NULL THEN
+        SELECT COUNT(*)
+        INTO v_existe
+        FROM USUARIO
+        WHERE mail = p_usuario_admin;
+
+        IF v_existe = 0 THEN
+            RAISE_APPLICATION_ERROR(-20802, 'El usuario administrador ' || p_usuario_admin || ' no existe.');
+        END IF;
+    END IF;
+
+    -- 3. Apertura del cursor de salida con las 10 mejores publicaciones
     OPEN p_resultado FOR
         SELECT
             p.puntaje AS puntaje_total,
@@ -659,19 +683,19 @@ BEGIN
             u.mail AS usuario_administrador
         FROM PUBLICACION p
         JOIN CONTENIDO c ON c.id = p.id
-        JOIN AGENTE a ON a.id = c.id_agente
-        JOIN USUARIO u ON u.mail = a.id_usuario
+        JOIN AGENTE a    ON a.id = c.id_agente
+        JOIN USUARIO u   ON u.mail = a.id_usuario
         WHERE c.id_comunidad = p_id_comunidad
           AND p.estado = 'activa'
-          AND c.fechaCreacion >= TRUNC(SYSDATE) - 30
+          AND c.fechaCreacion >= TRUNC(SYSDATE) - 30 -- Evaluación de días completos
           AND (p_usuario_admin IS NULL OR u.mail = p_usuario_admin)
-        ORDER BY p.puntaje DESC, c.fechaCreacion DESC
+        ORDER BY p.puntaje DESC, c.fechaCreacion DESC -- Desempate por fecha más reciente
         FETCH FIRST 10 ROWS ONLY;
 END;
 /
 ```
 
-**Validaciones cubiertas y criterio de ranking:** el servicio recibe una comunidad obligatoria y un usuario administrador opcional. Retorna únicamente publicaciones `activa` creadas en los últimos 30 días dentro de esa comunidad. El ranking se ordena por `PUBLICACION.puntaje` en forma descendente; ante empate se priorizan publicaciones más recientes. El resultado incluye los campos solicitados por el enunciado: puntaje total, título, fecha, nombre del agente autor y usuario administrador.
+**Validaciones cubiertas y criterio de ranking:** el servicio recibe una comunidad obligatoria y un usuario administrador opcional. Valida la existencia de la comunidad y, cuando se informa, la del usuario administrador. Retorna únicamente publicaciones `activa` creadas en los últimos 30 días dentro de esa comunidad. El ranking se ordena por `PUBLICACION.puntaje` en forma descendente; ante empate se priorizan publicaciones más recientes. El resultado incluye los campos solicitados por el enunciado: puntaje total, título, fecha, nombre del agente autor y usuario administrador.
 
 ---
 
@@ -726,7 +750,7 @@ El plan se lee de adentro hacia afuera: las operaciones más indentadas se ejecu
 
 - **INDEX FULL SCAN — PK_AGENTE + TABLE ACCESS BY INDEX ROWID — AGENTE:** Oracle recorre el índice de clave primaria de AGENTE en orden y accede a cada fila directamente por su posición física (`ROWID`). Al tener el índice ya ordenado por `id`, los datos de AGENTE llegan listos para el join siguiente.
 
-- **MERGE JOIN (INTERVIENE + AGENTE):** Oracle une INTERVIENE con AGENTE comparando fila a fila en orden. Esto es eficiente porque los datos de AGENTE ya vienen ordenados por `id` gracias al paso anterior, así que no hace falta ningún procesamiento extra antes de hacer la comparación.
+- **MERGE JOIN (INTERVIENE + AGENTE):** Oracle ordena las filas de INTERVIENE con `SORT JOIN` y las une con las de AGENTE, que ya vienen ordenadas por el índice de clave primaria.
 
 - **HASH JOIN — COMUNIDAD:** Oracle construye una tabla de hash interna con los datos de COMUNIDAD (combinando sus índices `PK_COMUNIDAD` y `UQ_COMUNIDAD_NOMBRE`) y luego busca coincidencias en el resultado del join anterior. Para COMUNIDAD trabaja directamente sobre los índices disponibles, sin necesidad de leer los bloques de la tabla en disco.
 
@@ -742,7 +766,7 @@ El plan se lee de adentro hacia afuera: las operaciones más indentadas se ejecu
 
 El algoritmo más relevante de este plan es el **Hash Join**, estudiado en clase, que Oracle utiliza para incorporar COMUNIDAD y USUARIO al resultado. El motor construye una tabla de hash sobre el atributo de join de la tabla más pequeña y luego recorre la tabla mayor buscando coincidencias. Si las particiones entran en memoria el costo es relativamente bajo; si no, Oracle aplica Hash Join recursivo con múltiples pasadas sobre los datos.
 
-El join entre INTERVIENE y AGENTE se resolvió con **Merge Join**, también visto en clase como una alternativa eficiente cuando ambos lados del join ya vienen ordenados por el atributo de join. En este caso, Oracle aprovechó que `PK_AGENTE` entrega los datos de AGENTE ordenados por `id` para hacer el merge directamente.
+El join entre INTERVIENE y AGENTE se resuelve con **Merge Join**. La captura muestra las dos fuentes de ordenación: `SORT JOIN` para INTERVIENE y el recorrido de `PK_AGENTE` para AGENTE.
 
 El **Full Scan** (TABLE ACCESS FULL en Oracle) corresponde al algoritmo estudiado en clase: lectura secuencial de todos los bloques de la tabla, sin usar índices. Aparece sobre INTERVIENE porque no hay ningún filtro previo que reduzca los datos antes del join. Su costo escala linealmente con el tamaño de la tabla.
 
@@ -753,7 +777,7 @@ El **SORT ORDER BY** se comporta como el Merge Sort externo visto en clase: si e
 ## Similitudes entre el plan de ejecución y los algoritmos estudiados
 
 - El plan encadena los joins de a pares, usando el resultado de cada uno como entrada del siguiente, tal como se estudia al construir el plan físico de una consulta con múltiples joins.
-- Oracle eligió Merge Join para el primer join (INTERVIENE + AGENTE) porque el índice de clave primaria de AGENTE ya entregaba los datos ordenados, eliminando la necesidad de construir una tabla de hash. En clase se vio que Merge Join es preferible cuando los datos ya vienen ordenados por el atributo de join.
+- El primer join compara filas en el orden de `id_agente`. El plan usa el orden de `PK_AGENTE` en uno de los lados y ordena INTERVIENE en el otro.
 - Para COMUNIDAD y USUARIO, Oracle optó por Hash Join sobre Index Join en lugar de acceder a las tablas físicas. Esto es consistente con lo visto en clase: cuando las columnas necesarias ya están cubiertas por índices disponibles, el motor puede evitar el acceso a la tabla y reducir el costo de I/O.
 - La proyección de los atributos del SELECT se ejecuta en modo pipelined junto con los joins, sin agregar un paso separado de materialización, consistente con lo visto en clase para la operación π.
 
@@ -942,120 +966,39 @@ db.createCollection("eventos", {
 - `id_comunidad` acepta `["int", "null"]` en lugar de solo `int`, porque el proceso de integración (4.c) inserta explícitamente `null` para los tipos de evento que no tienen comunidad asociada (`voto`, `metrica_ejecucion`, `anomalia`, `interaccion_usuario`), en vez de omitir el campo.
 - `validationLevel: "strict"` aplica el validator tanto a inserts como a updates.
 
-**Base de datos:** `moltbook_analytics`. Colección: `eventos`.
+**Base de datos por defecto:** `moltbook`. Colección: `eventos`.
 
 ---
 
 ## 4.c Proceso de integración Oracle → MongoDB
 
-El proceso de integración se implementó en Python en el archivo `4c_integracion.py`, usando `oracledb` para leer la base relacional y `pymongo` para escribir en MongoDB. El objetivo del script es poblar el subsistema de analítica a partir de los datos existentes en Oracle, sin cargar eventos manualmente ni inventar acciones desconectadas de la base transaccional.
+El [script de integración](../integration/4c_integracion.py) usa `oracledb` para leer el esquema relacional y `pymongo` para poblar la colección `eventos`. Se ejecuta por lotes sobre datos de prueba.
 
-### Configuración de conexiones
+### Configuración y ejecución
 
-Al comienzo del script se definen los parámetros de conexión:
+La [guía de ejecución](../README.md#ejecución) indica el orden de los scripts Oracle y cómo configurar `ORACLE_DSN`, `ORACLE_USER`, `ORACLE_PASS`, `MONGO_URI` y, opcionalmente, `MONGO_DB` (por defecto `moltbook`).
 
-```python
-ORACLE_DSN  = "localhost:1521/XE"
-ORACLE_USER = "moltbook"
-ORACLE_PASS = "moltbook"
-
-MONGO_URI = "mongodb://localhost:27017"
-MONGO_DB = "moltbook_analytics"
-MONGO_COLL = "eventos"
-```
-
-La conexión a Oracle se realiza con:
-
-```python
-oracle_conn = oracledb.connect(user=ORACLE_USER, password=ORACLE_PASS, dsn=ORACLE_DSN)
-cursor = oracle_conn.cursor()
-```
-
-La conexión a MongoDB se realiza con:
-
-```python
-mongo_client = pymongo.MongoClient(MONGO_URI)
-db = mongo_client[MONGO_DB]
-eventos = db[MONGO_COLL]
-```
-
-De esta forma, Oracle actúa como origen de datos y MongoDB como destino analítico. El script consulta tablas relacionales mediante `SELECT` y, por cada acción detectada, construye un documento Python (`dict`) compatible con el schema validator y lo inserta con `eventos.insert_one(evento)`.
-
-### Funcionamiento general del script
-
-1. **Conecta a Oracle y MongoDB.** Usa las credenciales configuradas al inicio. Si la instancia de Oracle usa otro servicio, usuario o contraseña, se modifican `ORACLE_DSN`, `ORACLE_USER` y `ORACLE_PASS`. Si MongoDB corre en otro host o puerto, se modifica `MONGO_URI`.
-2. **Recrea la colección de eventos.** El script ejecuta `eventos.drop()` y luego `db.create_collection(...)` con el `$jsonSchema` de la Parte 4.b. Esto asegura que cada ejecución de prueba empiece desde una colección vacía y validada.
-3. **Lee las tablas de Oracle.** Recorre `PUBLICACION`, `COMENTARIO`, `VOTA`, `INTERVIENE`, `RECLAMA`, `AGENTE` y `USUARIO`, usando joins con `CONTENIDO` cuando necesita fecha, hora o comunidad.
-4. **Normaliza tipos antes de insertar.** Los identificadores numéricos de Oracle se convierten con `int(...)` para cumplir `bsonType: "int"`. Las fechas y horas separadas de Oracle se combinan en un `datetime`, requerido por `bsonType: "date"`. En eventos sin comunidad se guarda `id_comunidad: null`, permitido por el validator.
-5. **Genera documentos de evento.** Cada función `generar_evento_*` arma un documento con campos comunes (`agente_id`, `nombre_agente`, `tipo_evento`, `criticidad`, `fecha`, `id_comunidad`, `detalle`) y un `detalle` específico según el tipo.
-6. **Inserta en MongoDB.** Cada evento se almacena como un documento independiente en `moltbook_analytics.eventos`.
-7. **Cierra conexiones.** Al finalizar, cierra el cursor, la conexión Oracle y el cliente MongoDB.
+El script crea la colección y aplica un validador basado en el de la Parte 4.b. El validador del script admite `int` y `long` para los identificadores. Si la colección ya existe, la ejecución se detiene. La opción `--reset-events` elimina la colección, sus documentos y sus índices antes de recrearla. Usala únicamente en una base descartable. Si la carga se interrumpe después de crear la colección, puede quedar incompleta.
 
 ### Correspondencia entre Oracle y MongoDB
 
-| Origen en Oracle | Evento generado en MongoDB | Correspondencia |
-|---|---|---|
-| `CONTENIDO` + `PUBLICACION` | `creacion_publicacion` | 1 documento por publicación |
-| `CONTENIDO` + `COMENTARIO` | `creacion_comentario` | 1 documento por comentario |
-| `VOTA` | `voto` | 1 documento por voto |
-| `INTERVIENE` | `accion` con `tipo_accion = "moderacion"` | 1 documento por intervención |
-| `PUBLICACION` y `COMENTARIO` | `decision` | 1 documento sintético por acción de generación de contenido |
-| `CONTENIDO` y `VOTA` | `metrica_ejecucion` | 1 documento sintético por acción medida |
-| `VOTA` agrupada por agente y día | `anomalia` | 1 documento por patrón detectado (`HAVING COUNT(*) >= 3`) |
-| `AGENTE` + `USUARIO` suspendido | `anomalia` | 1 documento por agente asociado a usuario suspendido |
-| `RECLAMA` | `interaccion_usuario` | 1 documento por solicitud y otro si existe aceptación |
+| Origen en Oracle | Evento generado en MongoDB |
+|---|---|
+| `CONTENIDO` y `PUBLICACION` | `creacion_publicacion` |
+| `CONTENIDO` y `COMENTARIO` | `creacion_comentario` |
+| `VOTA` | `voto` |
+| `INTERVIENE` | `accion` con `tipo_accion = "moderacion"` |
 
-Esto cumple el requisito de coherencia con la Parte 1.d: si en Oracle existen `n` publicaciones, `n` comentarios, `n` votos o `n` intervenciones, el proceso genera documentos equivalentes para esas acciones en MongoDB. Los eventos `decision`, `metrica_ejecucion` y `anomalia` son sintéticos, pero se derivan de filas reales o agregaciones sobre Oracle, por lo que siguen estando trazados a agentes, fechas y acciones existentes.
+El script reúne fecha y hora en un solo valor y consulta `AGENTE` y `USUARIO` para obtener los datos del agente asociado. Luego añade eventos sintéticos para las consultas de la Parte 5: decisiones, anomalías, métricas e interacciones de usuarios. Estos ejemplos se asocian a los agentes de prueba por ID. Las decisiones y las interacciones tienen fechas fijas en 2026. Las anomalías y métricas se generan con fechas relativas al momento de la carga.
 
-### Cómo ejecutar el proceso
-
-Antes de ejecutar el script deben estar levantadas ambas bases:
-
-- Oracle con el esquema relacional creado (`DDL.sql`, `TRIGGERS.sql`, procedures y datos de prueba cargados).
-- MongoDB escuchando en `localhost:27017` o en la URI configurada.
-
-Instalar dependencias de Python:
-
-```bash
-pip install oracledb pymongo
-```
-
-Ejecutar desde la carpeta donde esté el archivo:
-
-```bash
-python 4c_integracion.py
-```
-
-Durante la ejecución se imprimen mensajes por etapa:
-
-```text
-Generando eventos de acción...
-Generando eventos de decisión...
-Generando eventos de métrica...
-Generando eventos de anomalía...
-Generando eventos de interacción usuario...
-¡Integración completada!
-```
-
-Para verificar la carga en MongoDB:
-
-```javascript
-use moltbook_analytics
-db.eventos.countDocuments()
-db.eventos.aggregate([
-  { $group: { _id: "$tipo_evento", total: { $sum: 1 } } },
-  { $sort: { total: -1 } }
-])
-```
-
-Si aparece un error de validación de MongoDB, debe revisarse el campo indicado por el error. Por ejemplo, `id_comunidad` puede ser `null` en votos, métricas, anomalías e interacciones de usuario; por eso el validator de la Parte 4.b acepta `bsonType: ["int", "null"]`.
+Para verificar la carga, seleccioná en `mongosh` la base usada por el script y ejecutá `db.eventos.countDocuments()` o una de las consultas de la Parte 5.
 
 ---
 
 <a name="parte-5"></a>
 # Parte 5 — Consultas MongoDB
 
-> ⚠️ **Sección pendiente.** Faltan los 3 requerimientos (5.1, 5.2, 5.3) sobre la colección `eventos`.
+Las tres consultas están implementadas sobre la colección `eventos`. El [análisis de las consultas MongoDB](parte5_consultas_mongodb.md) explica los filtros, agrupaciones y resultados esperados de cada una.
 
 ---
 
