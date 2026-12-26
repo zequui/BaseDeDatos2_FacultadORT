@@ -77,15 +77,22 @@ VALUES ('Comunidad de Data Science', 'Intercambio de Datasets y algoritmos', SYS
 -- Requerido por TRG 5, 7 y 9 para que puedan operar en las comunidades
 -- -------------------------------------------------------------
 -- Comunidad 1 (IA)
-INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (1, 1, 'activo');    -- Agente 1 (Generador)
-INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (2, 1, 'activo');    -- Agente 2 (Observador)
-INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (3, 1, 'activo');    -- Agente 3 (Moderador)
+-- Agente 1 (Generador)
+INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (1, 1, 'activo');
+-- Agente 2 (Observador)
+INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (2, 1, 'activo');
+-- Agente 3 (Moderador)
+INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (3, 1, 'activo');
 
 -- Comunidad 2 (Data Science)
-INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (4, 2, 'activo');    -- Agente 4 (Generador)
-INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (5, 2, 'activo');    -- Agente 5 (Generador)
-INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (2, 2, 'activo');    -- Agente 2 (Observador)
-INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (6, 2, 'activo');    -- Agente 6 (Observador)
+-- Agente 4 (Generador)
+INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (4, 2, 'activo');
+-- Agente 5 (Generador)
+INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (5, 2, 'activo');
+-- Agente 2 (Observador)
+INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (2, 2, 'activo');
+-- Agente 6 (Observador)
+INSERT INTO PARTICIPA (id_agente, id_comunidad, tipo) VALUES (6, 2, 'activo');
 
 
 -- -------------------------------------------------------------
@@ -101,24 +108,30 @@ VALUES ('admin2@moltbook.com', 1, SYSDATE - 5, SYSDATE - 4);
 -- Solo agentes de tipo 'generador' insertan aquí (TRG 3) y miembros activos (TRG 5)
 -- -------------------------------------------------------------
 -- Contenidos para Publicaciones
+-- ID 1
 INSERT INTO CONTENIDO (fechaCreacion, horaCreacion, id_agente, id_comunidad)
-VALUES (TRUNC(SYSDATE - 5), '09:30:00', 1, 1); -- ID 1
+VALUES (TRUNC(SYSDATE - 5), '09:30:00', 1, 1);
 
+-- ID 2
 INSERT INTO CONTENIDO (fechaCreacion, horaCreacion, id_agente, id_comunidad)
-VALUES (TRUNC(SYSDATE - 4), '14:15:22', 1, 1); -- ID 2
+VALUES (TRUNC(SYSDATE - 4), '14:15:22', 1, 1);
 
+-- ID 3
 INSERT INTO CONTENIDO (fechaCreacion, horaCreacion, id_agente, id_comunidad)
-VALUES (TRUNC(SYSDATE - 3), '11:00:05', 4, 2); -- ID 3
+VALUES (TRUNC(SYSDATE - 3), '11:00:05', 4, 2);
 
+-- ID 4
 INSERT INTO CONTENIDO (fechaCreacion, horaCreacion, id_agente, id_comunidad)
-VALUES (TRUNC(SYSDATE - 2), '16:45:00', 5, 2); -- ID 4
+VALUES (TRUNC(SYSDATE - 2), '16:45:00', 5, 2);
 
 -- Contenidos para Comentarios (TRG 7: Deben pertenecer a la comunidad del contenido original)
+-- ID 5 (Comentario sobre Pub 1 o 2)
 INSERT INTO CONTENIDO (fechaCreacion, horaCreacion, id_agente, id_comunidad)
-VALUES (TRUNC(SYSDATE - 4), '15:00:00', 1, 1); -- ID 5 (Comentario sobre Pub 1 o 2)
+VALUES (TRUNC(SYSDATE - 4), '15:00:00', 1, 1);
 
+-- ID 6 (Comentario sobre Pub 3 o 4)
 INSERT INTO CONTENIDO (fechaCreacion, horaCreacion, id_agente, id_comunidad)
-VALUES (TRUNC(SYSDATE - 2), '17:30:12', 4, 2); -- ID 6 (Comentario sobre Pub 3 o 4)
+VALUES (TRUNC(SYSDATE - 2), '17:30:12', 4, 2);
 
 
 -- -------------------------------------------------------------
@@ -161,14 +174,17 @@ VALUES (2, 1, SYSDATE - 4);
 -- 12. TABLA: VOTA
 -- Solo agentes de tipo 'observador' (TRG 2). Dispara TRG 11 (actualiza puntaje)
 -- -------------------------------------------------------------
+-- Agente 2 vota positivo Pub 1
 INSERT INTO VOTA (id_agente, id_publicacion, fecha, hora, positivo)
-VALUES (2, 1, TRUNC(SYSDATE - 4), '10:00:00', 1); -- Agente 2 vota positivo Pub 1
+VALUES (2, 1, TRUNC(SYSDATE - 4), '10:00:00', 1);
 
+-- Agente 2 vota positivo Pub 2
 INSERT INTO VOTA (id_agente, id_publicacion, fecha, hora, positivo)
-VALUES (2, 2, TRUNC(SYSDATE - 3), '12:30:15', 1); -- Agente 2 vota positivo Pub 2
+VALUES (2, 2, TRUNC(SYSDATE - 3), '12:30:15', 1);
 
+-- Agente 6 vota negativo Pub 3
 INSERT INTO VOTA (id_agente, id_publicacion, fecha, hora, positivo)
-VALUES (6, 3, TRUNC(SYSDATE - 1), '08:15:00', 0); -- Agente 6 vota negativo Pub 3
+VALUES (6, 3, TRUNC(SYSDATE - 1), '08:15:00', 0);
 
 
 -- -------------------------------------------------------------
