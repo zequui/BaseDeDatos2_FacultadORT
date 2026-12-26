@@ -32,6 +32,7 @@ MONGO_COLL = "eventos"
 # ------------------------------------------------------------
 oracle_conn = oracledb.connect(user=ORACLE_USER, password=ORACLE_PASS, dsn=ORACLE_DSN)
 cursor = oracle_conn.cursor()
+agent_cursor = oracle_conn.cursor()  # No interrumpir los recorridos de registros.
 
 # ------------------------------------------------------------
 # CONEXIÓN A MONGODB
@@ -87,12 +88,12 @@ db.create_collection(
 # FUNCIONES AUXILIARES PARA GENERAR EVENTOS
 # ------------------------------------------------------------
 def get_agente_info(agente_id):
-    cursor.execute("""
+    agent_cursor.execute("""
         SELECT a.id, a.nombre, a.tipo, u.mail, u.activo
         FROM AGENTE a JOIN USUARIO u ON a.id_usuario = u.mail
         WHERE a.id = :id
     """, id=agente_id)
-    row = cursor.fetchone()
+    row = agent_cursor.fetchone()
     if row:
         return {
             "id": row[0],
@@ -310,6 +311,7 @@ if info_a1:
 # ------------------------------------------------------------
 # CIERRE DE CONEXIONES
 # ------------------------------------------------------------
+agent_cursor.close()
 cursor.close()
 oracle_conn.close()
 mongo_client.close()
