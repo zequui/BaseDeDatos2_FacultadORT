@@ -146,12 +146,15 @@ def main():
         verify_counts()
 
         for query in sorted((repo / "mongoDB" / "queries").glob("*.js")):
-            expression = query.read_text(encoding="utf-8").strip().rstrip(";")
-            mongo_eval(
-                f"const rows = await ({expression}).toArray(); "
-                "if (!rows.length) throw Error('Sin resultados'); print(rows.length);"
-            )
-            print(f"Consulta comprobada: {query.name}", flush=True)
+            # mongosh resuelve las llamadas a cursores de forma implícita.
+            expression = " ".join(query.read_text(encoding="utf-8").strip().rstrip(";").splitlines())
+            print(f"Ejecutando consulta: {query.name}", flush=True)
+            result = mongo_eval(f"print(JSON.stringify({expression}.toArray()))", capture=True)
+            rows = json.loads(result.stdout)
+            expected_rows = {"5.1": 2, "5.2": 5, "5.3": 2}[query.name[:3]]
+            if len(rows) != expected_rows:
+                raise RuntimeError(f"{query.name}: {len(rows)} filas, esperadas {expected_rows}")
+            print(f"Consulta comprobada: {query.name} ({len(rows)} filas)", flush=True)
         print(f"PRUEBA OK: {count} eventos, protección de la colección y reinicio explícito.", flush=True)
     finally:
         for name in reversed(containers):
